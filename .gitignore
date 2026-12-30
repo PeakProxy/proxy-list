@@ -1,0 +1,4 @@
+/current/
+/alternate/
+*.tmp
+.env*

@@ -1,0 +1,53 @@
+name: Refresh public list
+on:
+  schedule:
+    - cron: '43 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+concurrency:
+  group: proxy-list-publisher
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'PeakProxy/proxy-list' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: node --test
+      - name: Validate the entire public snapshot
+        run: node sync.mjs --publish
+      - name: Publish changes and reconcile the rolling downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh auth setup-git
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- data/{proxies.json,proxies.csv,proxies.txt,metadata.json}
+          if ! git diff --cached --quiet; then
+            git commit -m "Sync public endpoints with PeakProxy"
+            git push origin HEAD:main
+          fi
+          if ! gh release view current >/dev/null 2>&1; then
+            gh release create current --target "$(git rev-parse HEAD)" --title "Current public list" \
+              --notes-file RELEASE.md --latest current/proxies.{json,csv,txt} current/metadata.json
+          else
+            assets="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/current" --jq '.assets[] | [.name,.digest] | @tsv')"
+            for file in current/proxies.{json,csv,txt} current/metadata.json; do
+              hash=$(sha256sum "$file" | cut -d' ' -f1)
+              if ! grep -Fxq "$(basename "$file")"$'\t'"sha256:$hash" <<< "$assets"; then
+                gh release upload current "$file" --clobber
+              fi
+            done
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/current" > "$RUNNER_TEMP/release.json"
+          node scripts/verify.mjs "$RUNNER_TEMP/release.json"
+          echo "Verified current public files at $(date -u +%FT%TZ)" >> "$GITHUB_STEP_SUMMARY"

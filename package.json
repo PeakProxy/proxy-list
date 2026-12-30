@@ -1,0 +1,9 @@
+{
+  "name": "@peakproxy/proxy-list",
+  "version": "1.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "engines": { "node": ">=22.16" },
+  "scripts": { "start": "node sync.mjs", "test": "node --test" }
+}
